@@ -5,10 +5,6 @@
       "schedule": "0 8 * * *"
     },
     {
-      "path": "/api/cron/midnight-strikes",
-      "schedule": "5 3 * * *"
-    },
-    {
       "path": "/api/cron/temporada-1-zoom",
       "schedule": "0 12 * * *"
     }
