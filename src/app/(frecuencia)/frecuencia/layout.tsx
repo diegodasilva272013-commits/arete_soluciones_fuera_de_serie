@@ -1,6 +1,7 @@
+import localFont from 'next/font/local';
 import { redirect } from 'next/navigation';
 import type { Metadata } from 'next';
-import { Montserrat, Spectral, JetBrains_Mono } from 'next/font/google';
+import { Montserrat, Spectral } from 'next/font/google';
 import { getCurrentUserContext } from '@/lib/current-user';
 import { tieneAccesoFrecuencia } from '@/lib/frecuencia-access';
 import { createSupabaseServerClient } from '@/lib/supabase-server';
@@ -9,7 +10,7 @@ import { FrecuenciaShell } from './_shell';
 
 const montserrat = Montserrat({ subsets: ['latin'], weight: ['500', '700', '800', '900'], variable: '--f-display', display: 'swap' });
 const spectral = Spectral({ subsets: ['latin'], weight: ['300', '400', '600'], style: ['normal', 'italic'], variable: '--f-texto', display: 'swap' });
-const mono = JetBrains_Mono({ subsets: ['latin'], weight: ['400', '500'], variable: '--f-mono', display: 'swap' });
+const mono = localFont({ src: '../../_fonts/jetbrains-mono-latin.woff2', weight: '400 500', style: 'normal', variable: '--f-mono', display: 'swap' });
 
 // Lo mismo que declaraba (private)/layout.tsx: área privada, fuera de buscadores.
 export const metadata: Metadata = {

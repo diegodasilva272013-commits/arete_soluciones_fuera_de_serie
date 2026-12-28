@@ -1,5 +1,6 @@
+import localFont from 'next/font/local';
 import type { Metadata } from 'next';
-import { Montserrat, Spectral, JetBrains_Mono } from 'next/font/google';
+import { Montserrat, Spectral } from 'next/font/google';
 import { CorpHeader } from '@/app/empresa/_header';
 import { CorpFooter } from '@/app/empresa/_footer';
 import { WhatsAppFloat } from '@/app/empresa/_whatsapp';
@@ -18,9 +19,8 @@ const spectral = Spectral({
   variable: '--f-texto',
   display: 'swap',
 });
-const mono = JetBrains_Mono({
-  subsets: ['latin'],
-  weight: ['400', '500'],
+const mono = localFont({
+  src: '../_fonts/jetbrains-mono-latin.woff2', weight: '400 500', style: 'normal',
   variable: '--f-mono',
   display: 'swap',
 });

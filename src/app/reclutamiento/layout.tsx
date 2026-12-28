@@ -1,4 +1,5 @@
-import { Montserrat, Spectral, JetBrains_Mono } from 'next/font/google';
+import localFont from 'next/font/local';
+import { Montserrat, Spectral } from 'next/font/google';
 
 const montserrat = Montserrat({
   subsets: ['latin'],
@@ -13,9 +14,8 @@ const spectral = Spectral({
   variable: '--f-texto',
   display: 'swap',
 });
-const mono = JetBrains_Mono({
-  subsets: ['latin'],
-  weight: ['400', '500', '700'],
+const mono = localFont({
+  src: '../_fonts/jetbrains-mono-latin.woff2', weight: '400 700', style: 'normal',
   variable: '--f-mono',
   display: 'swap',
 });
