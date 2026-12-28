@@ -362,9 +362,26 @@ export default function AgentesIAPage() {
         <div className={s.inner}>
           <div style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))',
             gap: 28,
           }}>
+            <div id="autocredito" className={s.reveal} data-reveal="" style={{ border: '1px solid rgba(47,123,246,.4)', background: 'rgba(47,123,246,.08)', borderRadius: 20, padding: '36px 32px 40px', display: 'flex', flexDirection: 'column', gap: 22 }}>
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 16 }}>
+                <span aria-hidden="true" style={{ width: 64, height: 64, display: 'grid', placeItems: 'center', fontSize: 32, borderRadius: 14, background: 'rgba(47,123,246,.13)', border: '1px solid rgba(47,123,246,.4)', flexShrink: 0 }}>🎙️</span>
+                <div style={{ minWidth: 0 }}>
+                  <p style={{ font: '600 11px var(--f-mono)', color: '#88b7ff', letterSpacing: '.14em', textTransform: 'uppercase', marginBottom: 4 }}>Demostración por invitación</p>
+                  <h2 style={{ font: '800 26px/1.1 var(--f-display)', color: '#F2EFE9', margin: 0 }}>Autocrédito</h2>
+                  <p style={{ font: '400 12px var(--f-mono)', color: 'rgba(242,239,233,.6)', marginTop: 6 }}>Voz argentina · Conversación comercial</p>
+                </div>
+              </div>
+              <p style={{ font: '400 15px/1.7 var(--f-texto)', color: 'rgba(242,239,233,.66)', margin: 0 }}>Una experiencia conversacional diseñada para conocer el proyecto de una persona y explorar una entrevista de asesoramiento. Demo privada y simulada.</p>
+              <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 10, color: 'rgba(242,239,233,.7)', fontSize: 13 }}>
+                {['Conversación en español rioplatense', 'Exploración del proyecto', 'Acceso por código de uso único', 'Hasta 5 minutos por invitación'].map(cap => <li key={cap} style={{ display: 'flex', alignItems: 'center', gap: 10 }}><span style={{ width: 6, height: 6, borderRadius: '50%', flexShrink: 0, background: '#5898ff' }}/>{cap}</li>)}
+              </ul>
+              <div style={{ height: 1, background: 'linear-gradient(90deg,rgba(47,123,246,.4),transparent)' }}/>
+              <Link href="/empresa/agentes-ia/autocredito" className={s.btn} style={{ alignSelf: 'center', display: 'inline-flex', justifyContent: 'center', alignItems: 'center', gap: 8, textAlign: 'center', maxWidth: '100%', boxSizing: 'border-box', marginTop: 'auto' }}>Acceder a la demo privada <ArrowRight size={16}/></Link>
+              <p style={{ font: '400 11px var(--f-mono)', color: 'rgba(242,239,233,.5)', textAlign: 'center', margin: 0 }}>Sólo para personas invitadas</p>
+            </div>
             {AGENTS.map(agent => (
               <div
                 key={agent.id}
