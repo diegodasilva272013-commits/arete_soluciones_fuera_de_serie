@@ -66,9 +66,17 @@ export async function POST(req: Request) {
       const results = await Promise.all([upload(), upload()]);
       const success = results.filter(r => !r.error).length;
       const rejected = results.filter(r => duplicate(r.error)).length;
+      let publicReadBlocked = false;
+      if (success === 1) {
+        try {
+          const publicUrl = storage.getPublicUrl(testPath).data.publicUrl;
+          const publicResult = await fetch(publicUrl, { cache: 'no-store', signal: AbortSignal.timeout(5000) });
+          publicReadBlocked = [400, 401, 403, 404].includes(publicResult.status);
+        } catch { /* unknown outcome is a failed privacy check */ }
+      }
       const cleaned = success > 0 ? await storage.remove([testPath]) : { error: null };
-      if (success !== 1 || rejected !== 1 || cleaned.error) return reply(503, 'No se verificó el canje exclusivo.');
-      return NextResponse.json({ privateBucket: true, success, duplicate: rejected, syntheticTestRemoved: true }, { headers });
+      if (success !== 1 || rejected !== 1 || !publicReadBlocked || cleaned.error) return reply(503, 'No se verificó el canje exclusivo.');
+      return NextResponse.json({ privateBucket: true, publicReadBlocked, success, duplicate: rejected, syntheticTestRemoved: true }, { headers });
     }
     if (!enabled || checking) return reply(503, 'La demo privada todavía no está habilitada.');
     const key = process.env.AUTOCREDITO_ELEVENLABS_API_KEY;
