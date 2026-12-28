@@ -1,5 +1,8 @@
 'use client';
 
+import { useOtherVoiceDemosAllowed, confirmOtherVoiceDemoAllowed } from '@/hooks/use-other-voice-demos-allowed';
+
+
 import { useCallback, useRef, useState } from 'react';
 import { Conversation } from '@11labs/client';
 
@@ -14,6 +17,7 @@ type Props = {
 };
 
 export function ElevenLabsWidget({ agentId, label = 'Llamar a un asesor' }: Props = {}) {
+  const otherVoiceAllowed = useOtherVoiceDemosAllowed();
   const convRef = useRef<Conversation | null>(null);
   const [status, setStatus] = useState<Status>('idle');
   const resolvedId = agentId || DEFAULT_AGENT_ID;
@@ -22,6 +26,7 @@ export function ElevenLabsWidget({ agentId, label = 'Llamar a un asesor' }: Prop
     if (status !== 'idle' && status !== 'error') return;
     setStatus('connecting');
     try {
+      if (!(await confirmOtherVoiceDemoAllowed())) { setStatus('error'); return; }
       const conv = await Conversation.startSession({
         agentId: resolvedId,
         onConnect:    () => setStatus('active'),
@@ -52,6 +57,7 @@ export function ElevenLabsWidget({ agentId, label = 'Llamar a un asesor' }: Prop
   const isBusy     = status === 'connecting';
   const isError    = status === 'error';
 
+  if (!otherVoiceAllowed && status !== 'active') return null;
   return (
     <button
       onClick={handleClick}
