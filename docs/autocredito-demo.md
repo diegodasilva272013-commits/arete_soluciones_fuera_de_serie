@@ -16,3 +16,6 @@ de uso único; un bucket exclusivamente privado registra su hash, no la identida
 
 Fuentes: https://elevenlabs.io/docs/api-reference/conversations/get-signed-url y
 https://elevenlabs.io/docs/eleven-agents/customization/authentication.
+
+## Suspensión temporal de otras demos
+ARETE_OTHER_VOICE_DEMOS_ENABLED sólo se habilita con `true`. Por defecto se bloquean widgets y demostraciones públicas de voz. Las integraciones externas y agentes internos autenticados CJNOA/Frecuencia, ni los flujos operativos de telefonía Providus no se modifican. Los enlaces históricos a agentes públicos del proveedor no pueden revocarse desde esta web; requieren gestión separada de esos agentes.

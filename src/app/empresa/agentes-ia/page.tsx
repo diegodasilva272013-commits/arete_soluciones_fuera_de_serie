@@ -1,5 +1,8 @@
 'use client';
 
+import { useOtherVoiceDemosAllowed, confirmOtherVoiceDemoAllowed } from '@/hooks/use-other-voice-demos-allowed';
+
+
 import { useCallback, useRef, useState } from 'react';
 import { Conversation } from '@11labs/client';
 import { ArrowRight } from 'lucide-react';
@@ -15,6 +18,7 @@ type CallStatus = 'idle' | 'connecting' | 'active' | 'error';
 // ── AgentWidget — botón de llamada inline por agente ─────────────────────────
 
 function AgentWidget({ agentId, label }: { agentId: string; label: string }) {
+  const otherVoiceAllowed = useOtherVoiceDemosAllowed();
   const convRef = useRef<Conversation | null>(null);
   const [status, setStatus] = useState<CallStatus>('idle');
 
@@ -22,6 +26,7 @@ function AgentWidget({ agentId, label }: { agentId: string; label: string }) {
     if (status !== 'idle' && status !== 'error') return;
     setStatus('connecting');
     try {
+      if (!(await confirmOtherVoiceDemoAllowed())) { setStatus('error'); return; }
       const conv = await Conversation.startSession({
         agentId,
         onConnect:    () => setStatus('active'),
@@ -44,6 +49,7 @@ function AgentWidget({ agentId, label }: { agentId: string; label: string }) {
   const isBusy   = status === 'connecting';
   const isError  = status === 'error';
 
+  if (!otherVoiceAllowed && status !== 'active') return <p role="status" style={{ color: '#aeb8c6', fontSize: 13, textAlign: 'center' }}>Demo de voz temporalmente no disponible</p>;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 20 }}>
       {/* Visualizador de ondas — solo cuando está activo */}
@@ -483,7 +489,7 @@ export default function AgentesIAPage() {
                   fontFamily: 'var(--f-mono)', letterSpacing: '0.08em',
                   textAlign: 'center', margin: 0,
                 }}>
-                  Requiere micrófono · Esta es una demo real en producción
+                  Acceso según disponibilidad · Requiere micrófono
                 </p>
               </div>
             ))}

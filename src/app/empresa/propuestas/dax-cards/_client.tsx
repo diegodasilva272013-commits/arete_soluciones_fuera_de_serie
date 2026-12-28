@@ -1,5 +1,8 @@
 'use client';
 
+import { useOtherVoiceDemosAllowed, confirmOtherVoiceDemoAllowed } from '@/hooks/use-other-voice-demos-allowed';
+
+
 import { useState, useTransition, useEffect, useRef } from 'react';
 import { RevealObserver } from '@/components/reveal/RevealObserver';
 import { useRouter } from 'next/navigation';
@@ -452,6 +455,7 @@ function ElasticComparacion({ items }: { items: typeof COMPARACION }) {
 
 // ── DemoButton — triggers ElevenLabsWidget in empresa layout ──────────────────
 function DemoButton() {
+  const otherVoiceAllowed = useOtherVoiceDemosAllowed();
   const [hov, setHov] = useState(false);
   const [active, setActive] = useState(false);
 
@@ -464,7 +468,8 @@ function DemoButton() {
     return () => observer.disconnect();
   }, []);
 
-  const handleClick = () => {
+  const handleClick = async () => {
+    if (!active && !(await confirmOtherVoiceDemoAllowed())) return;
     const btn = document.querySelector<HTMLButtonElement>('button[aria-label="Llamar a un asesor"], button[aria-label="Colgar"]');
     btn?.click();
   };
@@ -472,6 +477,7 @@ function DemoButton() {
   return (
     <button
       onClick={handleClick}
+      disabled={!otherVoiceAllowed && !active}
       onMouseEnter={() => setHov(true)}
       onMouseLeave={() => setHov(false)}
       style={{
@@ -486,7 +492,7 @@ function DemoButton() {
       }}
     >
       <Mic size={13} />
-      {active ? 'Colgar' : 'Probar el agente'}
+      {active ? 'Colgar' : otherVoiceAllowed ? 'Probar el agente' : 'Demo no disponible'}
     </button>
   );
 }
