@@ -2,15 +2,17 @@
 
 Ruta de entrada: /empresa/agentes-ia/autocredito. No publicar materiales ni credenciales.
 La página no inicia una llamada automáticamente. El código de invitación es aleatorio,
-de uso único; la tabla privada registra su hash, no la identidad de un visitante.
+de uso único; un bucket exclusivamente privado registra su hash, no la identidad del visitante.
 
 ## Activación (administrador autorizado)
-1. Mantener el agente privado, con autenticación habilitada; configurar max_duration_seconds ≤ 300 del lado de ElevenLabs. No usar agente público ni reutilizar una clave de otro cliente.
-2. Aplicar la migración dedicada en la base de Areté (no TOMA).
-3. Configurar las variables **sólo del servidor Vercel**: AUTOCREDITO_ELEVENLABS_API_KEY (clave específica, permisos mínimos), AUTOCREDITO_AGENT_ID, AUTOCREDITO_INVITE_SHA256 (hash del código), AUTOCREDITO_INVITE_EXPIRES_AT (fecha ISO UTC), y AUTOCREDITO_DEMO_ENABLED=true. La URL de Supabase y su service role ya pertenecen al servidor de Areté.
-4. Generar un código aleatorio (32 bytes base64url) y su hash SHA-256 en un entorno privado. Enviar únicamente la URL pública de entrada y el código a la persona invitada. Nunca usar el código como parámetro de URL ni incluirlo en repositorio o logs.
-5. La llamada utiliza signed URL con include_conversation_id=true (firma no reutilizable; ventana del proveedor de 15 minutos); la página desconecta a los cinco minutos y el proveedor debe imponer su máximo. No iniciar otra llamada tras canje. Si falla la conexión luego del canje, emitir un código distinto explícitamente.
-6. Para desactivar al terminar, borrar / deshabilitar la variable de activación y redeploy.
+
+1. Mantener el agente privado, con autenticación habilitada; configurar max_duration_seconds ≤ 300 del lado de ElevenLabs. No usar agente público ni reutilizar clave de otro cliente.
+2. Configurar variables **sólo del servidor Vercel**: AUTOCREDITO_ELEVENLABS_API_KEY (clave específica, permisos mínimos), AUTOCREDITO_AGENT_ID, AUTOCREDITO_INVITE_SHA256 (hash del código), AUTOCREDITO_INVITE_EXPIRES_AT (fecha ISO UTC). URL de Supabase y service role ya pertenecen al servidor de Areté.
+3. Generar código de 32 bytes base64url y su hash SHA-256 en un entorno privado.
+4. En una primera publicación, mantener AUTOCREDITO_DEMO_ENABLED sin activar y establecer AUTOCREDITO_DEMO_SETUP=true. Enviar POST JSON con el código y probe=true a /api/demo/autocredito/session, con Origin exacto del dominio. La prueba crea únicamente el bucket privado dedicado autocredito-demo-invites, verifica privacidad y dos altas concurrentes sin overwrite, con una única alta y una duplicada; elimina sólo su propio objeto sintético. No llama a ElevenLabs ni consume el código.
+5. Si y sólo si la respuesta confirma privateBucket:true, success:1, duplicate:1, syntheticTestRemoved:true, deshabilitar SETUP y activar DEMO_ENABLED=true, desplegar de nuevo. Verificar acceso sin código rechazado y página correcta. Enviar únicamente la URL pública y el código a la persona invitada. Nunca incluir el código en una URL, repositorio o logs.
+6. La llamada utiliza signed URL con include_conversation_id=true (firma no reutilizable; ventana del proveedor de 15 minutos); la página desconecta a los cinco minutos y el proveedor impone su máximo. No iniciar otra llamada tras canje. Si falla conexión luego del canje, emitir código distinto explícitamente. No se elimina el registro de canje.
+7. Para desactivar al terminar, deshabilitar la variable de activación y redeploy.
 
 Fuentes: https://elevenlabs.io/docs/api-reference/conversations/get-signed-url y
 https://elevenlabs.io/docs/eleven-agents/customization/authentication.
