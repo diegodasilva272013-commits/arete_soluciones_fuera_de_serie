@@ -14,16 +14,39 @@ function duplicate(error: unknown) {
   return !!e && (String(e.statusCode ?? e.status) === '409' || /^(The resource already exists|Duplicate)$/i.test(e.message ?? ''));
 }
 
+class ProviderIssue extends Error {
+  readonly status: number;
+  readonly detailStatus: string;
+  readonly shape: Record<string, boolean> | undefined;
+  constructor(status: number, detailStatus: string, shape?: Record<string, boolean>) {
+    super('Provider authorization failed'); this.status = status; this.detailStatus = detailStatus; this.shape = shape;
+  }
+}
+function signaturePresent(url: URL) {
+  // Both query spellings are documented by the official WebSocket/auth guides.
+  return !!(url.searchParams.get('conversation_signature') || url.searchParams.get('token'));
+}
 async function createOneTimeSignedUrl(key: string, agent: string) {
   const url = new URL('https://api.elevenlabs.io/v1/convai/conversation/get-signed-url');
   url.searchParams.set('agent_id', agent);
   url.searchParams.set('include_conversation_id', 'true');
   const res = await fetch(url, { headers: { 'xi-api-key': key }, cache: 'no-store', signal: AbortSignal.timeout(10000) });
-  if (!res.ok) return null;
-  const data: { signed_url?: string } = await res.json();
-  const signed = new URL(data.signed_url ?? '');
-  if (signed.protocol !== 'wss:' || signed.hostname !== 'api.elevenlabs.io' ||
-      !signed.searchParams.get('conversation_signature') || signed.searchParams.get('agent_id') !== agent) return null;
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    const candidate = data?.detail?.status ?? data?.detail?.code;
+    const detailStatus = typeof candidate === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(candidate) ? candidate : 'unknown';
+    throw new ProviderIssue(res.status, detailStatus);
+  }
+  let signed: URL;
+  try { signed = new URL(data?.signed_url ?? ''); } catch { throw new ProviderIssue(res.status, 'invalid_signed_url'); }
+  const shape = {
+    protocolOk: signed.protocol === 'wss:',
+    hostOk: signed.hostname === 'api.elevenlabs.io',
+    pathOk: signed.pathname === '/v1/convai/conversation',
+    agentOk: signed.searchParams.get('agent_id') === agent,
+    signatureOk: signaturePresent(signed),
+  };
+  if (Object.values(shape).some(x => !x)) throw new ProviderIssue(res.status, 'unexpected_signed_url_shape', shape);
   return signed.toString();
 }
 
@@ -55,7 +78,7 @@ function unsealCapsule(secret: Buffer, code: string, agent: string) {
     const url = new URL(p.signedUrl);
     if (url.protocol !== 'wss:' || url.hostname !== 'api.elevenlabs.io' ||
         url.pathname !== '/v1/convai/conversation' || url.searchParams.get('agent_id') !== agent ||
-        !url.searchParams.get('conversation_signature')) return null;
+        !signaturePresent(url)) return null;
     return url.toString();
   } catch { return null; }
 }
@@ -79,7 +102,7 @@ export async function POST(req: Request) {
   if (Date.now() >= expires) return reply(403, 'Invitación inválida o vencida.');
   if (!req.headers.get('content-type')?.startsWith('application/json')) return reply(415, 'Solicitud inválida.');
   if (Number(req.headers.get('content-length') ?? 0) > 5000) return reply(400, 'Solicitud inválida.');
-  let raw: { code?: unknown; probe?: unknown; action?: unknown };
+  let raw: { code?: unknown; probe?: unknown; action?: unknown; expectedSuffix?: unknown; expectedLength?: unknown };
   try {
     const body = await req.text();
     if (body.length > 5000) return reply(400, 'Solicitud inválida.');
@@ -104,7 +127,21 @@ export async function POST(req: Request) {
         const signedUrl = await createOneTimeSignedUrl(key, agent);
         if (!signedUrl) return reply(502, 'El proveedor no autorizó la prueba.');
         return NextResponse.json({ code: sealCapsule(secret, signedUrl, agent, expiry), expiresAt: new Date(expiry).toISOString() }, { headers });
-      } catch { return reply(503, 'No se pudo preparar la invitación.'); }
+      } catch (e) {
+        // Only the authenticated operator receives limited error category
+        // and boolean fingerprint matches. Never return API key/URL/details text.
+        const fingerprintMatches = typeof raw.expectedSuffix === 'string' && /^[a-zA-Z0-9]{4}$/.test(raw.expectedSuffix)
+          ? key.endsWith(raw.expectedSuffix) : undefined;
+        const lengthMatches = typeof raw.expectedLength === 'number' ? key.length === raw.expectedLength : undefined;
+        if (e instanceof ProviderIssue) return NextResponse.json({
+          error: 'El proveedor no autorizó la prueba.',
+          diagnostic: { httpStatus: e.status, detailStatus: e.detailStatus, shape: e.shape, fingerprintMatches, lengthMatches },
+        }, { status: 502, headers });
+        return NextResponse.json({
+          error: 'No se pudo preparar la invitación.',
+          diagnostic: { detailStatus: 'network_or_internal', fingerprintMatches, lengthMatches },
+        }, { status: 503, headers });
+      }
     }
     if (raw?.action !== undefined || raw?.probe === true) return reply(403, 'Acceso no autorizado.');
     const signedUrl = unsealCapsule(secret, code, agent);
