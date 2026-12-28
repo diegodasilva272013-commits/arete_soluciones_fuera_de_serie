@@ -14,6 +14,19 @@ function duplicate(error: unknown) {
   return !!e && (String(e.statusCode ?? e.status) === '409' || /^(The resource already exists|Duplicate)$/i.test(e.message ?? ''));
 }
 
+async function createOneTimeSignedUrl(key: string, agent: string) {
+  const url = new URL('https://api.elevenlabs.io/v1/convai/conversation/get-signed-url');
+  url.searchParams.set('agent_id', agent);
+  url.searchParams.set('include_conversation_id', 'true');
+  const res = await fetch(url, { headers: { 'xi-api-key': key }, cache: 'no-store', signal: AbortSignal.timeout(10000) });
+  if (!res.ok) return null;
+  const data: { signed_url?: string } = await res.json();
+  const signed = new URL(data.signed_url ?? '');
+  if (signed.protocol !== 'wss:' || signed.hostname !== 'api.elevenlabs.io' ||
+      !signed.searchParams.get('conversation_signature') || signed.searchParams.get('agent_id') !== agent) return null;
+  return signed.toString();
+}
+
 export async function POST(req: Request) {
   const origin = req.headers.get('origin');
   if (!origin || ![new URL(req.url).origin, 'https://aretesoluciones.space', 'https://www.aretesoluciones.space'].includes(origin)) {
@@ -76,7 +89,13 @@ export async function POST(req: Request) {
       }
       const cleaned = success > 0 ? await storage.remove([testPath]) : { error: null };
       if (success !== 1 || rejected !== 1 || !publicReadBlocked || cleaned.error) return reply(503, 'No se verificó el canje exclusivo.');
-      return NextResponse.json({ privateBucket: true, publicReadBlocked, success, duplicate: rejected, syntheticTestRemoved: true }, { headers });
+      // QA verifies the dedicated credential by minting a single-use signature
+      // and discarding it. No WebSocket, microphone, model invocation or redemption.
+      const qaKey = process.env.AUTOCREDITO_ELEVENLABS_API_KEY;
+      const qaAgent = process.env.AUTOCREDITO_AGENT_ID;
+      const providerReady = !!qaKey && !!qaAgent && !!(await createOneTimeSignedUrl(qaKey, qaAgent));
+      if (!providerReady) return reply(503, 'La clave de voz dedicada no pudo autorizar la prueba.');
+      return NextResponse.json({ privateBucket: true, publicReadBlocked, success, duplicate: rejected, syntheticTestRemoved: true, providerReady: true }, { headers });
     }
     if (!enabled || checking) return reply(503, 'La demo privada todavía no está habilitada.');
     const key = process.env.AUTOCREDITO_ELEVENLABS_API_KEY;
@@ -95,21 +114,9 @@ export async function POST(req: Request) {
     if (duplicate(error)) return reply(409, 'La invitación ya fue utilizada.');
     if (error) return reply(503, 'No se pudo habilitar la prueba. Contactá a Areté.');
 
-    const url = new URL('https://api.elevenlabs.io/v1/convai/conversation/get-signed-url');
-    url.searchParams.set('agent_id', agent);
-    // Provider documents that include_conversation_id makes signature non-reusable.
-    url.searchParams.set('include_conversation_id', 'true');
-    const response = await fetch(url, {
-      headers: { 'xi-api-key': key }, cache: 'no-store', signal: AbortSignal.timeout(10000),
-    });
-    if (!response.ok) return reply(502, 'No se pudo habilitar la prueba. Contactá a Areté.');
-    const data: { signed_url?: string } = await response.json();
-    const signed = new URL(data.signed_url ?? '');
-    if (signed.protocol !== 'wss:' || signed.hostname !== 'api.elevenlabs.io' ||
-        !signed.searchParams.get('conversation_signature')) {
-      return reply(502, 'No se pudo habilitar la prueba. Contactá a Areté.');
-    }
-    return NextResponse.json({ signedUrl: signed.toString() }, { headers });
+    const signedUrl = await createOneTimeSignedUrl(key, agent);
+    if (!signedUrl) return reply(502, 'No se pudo habilitar la prueba. Contactá a Areté.');
+    return NextResponse.json({ signedUrl }, { headers });
   } catch {
     return reply(503, 'No se pudo habilitar la prueba. Contactá a Areté.');
   }

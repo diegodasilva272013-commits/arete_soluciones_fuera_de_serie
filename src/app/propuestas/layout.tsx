@@ -1,5 +1,6 @@
+import localFont from 'next/font/local';
 import type { Metadata } from 'next';
-import { Montserrat, Spectral, JetBrains_Mono } from 'next/font/google';
+import { Montserrat, Spectral } from 'next/font/google';
 
 export const metadata: Metadata = {
   robots: { index: false, follow: false },
@@ -18,9 +19,8 @@ const spectral = Spectral({
   variable: '--f-texto',
   display: 'swap',
 });
-const mono = JetBrains_Mono({
-  subsets: ['latin'],
-  weight: ['400', '500'],
+const mono = localFont({
+  src: '../_fonts/jetbrains-mono-latin.woff2', weight: '400 500', style: 'normal',
   variable: '--f-mono',
   display: 'swap',
 });
