@@ -102,7 +102,7 @@ export async function POST(req: Request) {
   if (Date.now() >= expires) return reply(403, 'Invitación inválida o vencida.');
   if (!req.headers.get('content-type')?.startsWith('application/json')) return reply(415, 'Solicitud inválida.');
   if (Number(req.headers.get('content-length') ?? 0) > 5000) return reply(400, 'Solicitud inválida.');
-  let raw: { code?: unknown; probe?: unknown; action?: unknown; expectedSuffix?: unknown; expectedLength?: unknown };
+  let raw: { code?: unknown; probe?: unknown; action?: unknown; expectedSuffix?: unknown; expectedLength?: unknown; signedUrl?: unknown; issuedAt?: unknown };
   try {
     const body = await req.text();
     if (body.length > 5000) return reply(400, 'Solicitud inválida.');
@@ -113,14 +113,37 @@ export async function POST(req: Request) {
     const secret = capsuleKey();
     const agent = process.env.AUTOCREDITO_AGENT_ID;
     const key = process.env.AUTOCREDITO_ELEVENLABS_API_KEY;
-    if (!secret || !agent || !key) return reply(503, 'La demo privada todavía no está habilitada.');
+    if (!secret || !agent) return reply(503, 'La demo privada todavía no está habilitada.');
     // Only the private operator code stored as a hash may mint a signature.
     // A recipient capsule never takes this branch and never generates another URL.
-    if (raw?.action === 'mint') {
+    if (raw?.action === 'mint' || raw?.action === 'seal') {
       if (!/^[A-Za-z0-9_-]{32,64}$/.test(code) ||
           !timingSafeEqual(createHash('sha256').update(code).digest(), Buffer.from(validHash, 'hex'))) {
         return reply(403, 'Acceso no autorizado.');
       }
+      // The operator can seal an already-issued provider URL from a
+      // separately authorized local issuance. Only the signed capability,
+      // not the issuing API key, ever crosses this authenticated endpoint.
+      if (raw.action === 'seal') {
+        try {
+          const now = Date.now();
+          const issued = typeof raw.issuedAt === 'number' ? raw.issuedAt : NaN;
+          if (!Number.isFinite(issued) || issued > now + 10000 || now - issued > 120000 ||
+              typeof raw.signedUrl !== 'string' || raw.signedUrl.length > 3000) {
+            return reply(403, 'Firma de operador inválida o vencida.');
+          }
+          const url = new URL(raw.signedUrl);
+          if (url.protocol !== 'wss:' || url.hostname !== 'api.elevenlabs.io' ||
+              url.pathname !== '/v1/convai/conversation' || url.searchParams.get('agent_id') !== agent ||
+              !signaturePresent(url) || !url.searchParams.get('conversation_id')) {
+            return reply(403, 'Firma de operador inválida o vencida.');
+          }
+          const expiry = Math.min(issued + 14 * 60000, now + 14 * 60000, expires);
+          if (expiry < now + 30000) return reply(403, 'Invitación inválida o vencida.');
+          return NextResponse.json({ code: sealCapsule(secret, url.toString(), agent, expiry), expiresAt: new Date(expiry).toISOString() }, { headers });
+        } catch { return reply(403, 'Firma de operador inválida o vencida.'); }
+      }
+      if (!key) return reply(503, 'La demo privada todavía no está habilitada.');
       try {
         const expiry = Math.min(Date.now() + 14 * 60000, expires);
         if (expiry < Date.now() + 30000) return reply(403, 'Invitación inválida o vencida.');
