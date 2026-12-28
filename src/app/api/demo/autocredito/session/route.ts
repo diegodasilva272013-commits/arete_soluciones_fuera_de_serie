@@ -1,5 +1,5 @@
 import 'server-only';
-import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, createCipheriv, createDecipheriv, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 
@@ -27,6 +27,39 @@ async function createOneTimeSignedUrl(key: string, agent: string) {
   return signed.toString();
 }
 
+const capsuleAad = Buffer.from('autocredito-invitation-v1');
+const capsulePrefix = 'AC1.';
+function capsuleKey() {
+  const encoded = process.env.AUTOCREDITO_FALLBACK_SECRET ?? '';
+  if (!/^[A-Za-z0-9_-]{43}$/.test(encoded)) return null;
+  const secret = Buffer.from(encoded, 'base64url');
+  return secret.length === 32 ? secret : null;
+}
+function sealCapsule(secret: Buffer, signedUrl: string, agent: string, expiresAt: number) {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', secret, iv);
+  cipher.setAAD(capsuleAad);
+  const body = Buffer.concat([cipher.update(JSON.stringify({ signedUrl, agent, expiresAt }), 'utf8'), cipher.final()]);
+  return capsulePrefix + Buffer.concat([iv, cipher.getAuthTag(), body]).toString('base64url');
+}
+function unsealCapsule(secret: Buffer, code: string, agent: string) {
+  if (!/^AC1\.[A-Za-z0-9_-]{40,4000}$/.test(code)) return null;
+  try {
+    const buf = Buffer.from(code.slice(capsulePrefix.length), 'base64url');
+    const decipher = createDecipheriv('aes-256-gcm', secret, buf.subarray(0, 12));
+    decipher.setAAD(capsuleAad);
+    decipher.setAuthTag(buf.subarray(12, 28));
+    const p = JSON.parse(Buffer.concat([decipher.update(buf.subarray(28)), decipher.final()]).toString('utf8'));
+    if (p.agent !== agent || !Number.isFinite(p.expiresAt) || Date.now() >= p.expiresAt ||
+        typeof p.signedUrl !== 'string') return null;
+    const url = new URL(p.signedUrl);
+    if (url.protocol !== 'wss:' || url.hostname !== 'api.elevenlabs.io' ||
+        url.pathname !== '/v1/convai/conversation' || url.searchParams.get('agent_id') !== agent ||
+        !url.searchParams.get('conversation_signature')) return null;
+    return url.toString();
+  } catch { return null; }
+}
+
 export async function POST(req: Request) {
   const origin = req.headers.get('origin');
   if (!origin || ![new URL(req.url).origin, 'https://aretesoluciones.space', 'https://www.aretesoluciones.space'].includes(origin)) {
@@ -37,21 +70,50 @@ export async function POST(req: Request) {
   const dbUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const dbKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   const enabled = process.env.AUTOCREDITO_DEMO_ENABLED === 'true';
-  const setup = process.env.AUTOCREDITO_DEMO_SETUP === 'true' && !enabled;
-  if (!dbUrl || !dbKey || !validHash || !/^[a-f0-9]{64}$/.test(validHash) ||
-      !Number.isFinite(expires) || (!enabled && !setup)) {
+  const fallback = process.env.AUTOCREDITO_FALLBACK_ENABLED === 'true' && !enabled;
+  const setup = process.env.AUTOCREDITO_DEMO_SETUP === 'true' && !enabled && !fallback;
+  if (!validHash || !/^[a-f0-9]{64}$/.test(validHash) || !Number.isFinite(expires) ||
+      (!enabled && !setup && !fallback) || (!fallback && (!dbUrl || !dbKey))) {
     return reply(503, 'La demo privada todavía no está habilitada.');
   }
   if (Date.now() >= expires) return reply(403, 'Invitación inválida o vencida.');
   if (!req.headers.get('content-type')?.startsWith('application/json')) return reply(415, 'Solicitud inválida.');
-  if (Number(req.headers.get('content-length') ?? 0) > 256) return reply(400, 'Solicitud inválida.');
-  let raw: { code?: unknown; probe?: unknown };
+  if (Number(req.headers.get('content-length') ?? 0) > 5000) return reply(400, 'Solicitud inválida.');
+  let raw: { code?: unknown; probe?: unknown; action?: unknown };
   try {
     const body = await req.text();
-    if (body.length > 256) return reply(400, 'Solicitud inválida.');
+    if (body.length > 5000) return reply(400, 'Solicitud inválida.');
     raw = JSON.parse(body);
   } catch { return reply(400, 'Solicitud inválida.'); }
   const code = raw && typeof raw.code === 'string' ? raw.code.trim() : '';
+  if (fallback) {
+    const secret = capsuleKey();
+    const agent = process.env.AUTOCREDITO_AGENT_ID;
+    const key = process.env.AUTOCREDITO_ELEVENLABS_API_KEY;
+    if (!secret || !agent || !key) return reply(503, 'La demo privada todavía no está habilitada.');
+    // Only the private operator code stored as a hash may mint a signature.
+    // A recipient capsule never takes this branch and never generates another URL.
+    if (raw?.action === 'mint') {
+      if (!/^[A-Za-z0-9_-]{32,64}$/.test(code) ||
+          !timingSafeEqual(createHash('sha256').update(code).digest(), Buffer.from(validHash, 'hex'))) {
+        return reply(403, 'Acceso no autorizado.');
+      }
+      try {
+        const expiry = Math.min(Date.now() + 14 * 60000, expires);
+        if (expiry < Date.now() + 30000) return reply(403, 'Invitación inválida o vencida.');
+        const signedUrl = await createOneTimeSignedUrl(key, agent);
+        if (!signedUrl) return reply(502, 'El proveedor no autorizó la prueba.');
+        return NextResponse.json({ code: sealCapsule(secret, signedUrl, agent, expiry), expiresAt: new Date(expiry).toISOString() }, { headers });
+      } catch { return reply(503, 'No se pudo preparar la invitación.'); }
+    }
+    if (raw?.action !== undefined || raw?.probe === true) return reply(403, 'Acceso no autorizado.');
+    const signedUrl = unsealCapsule(secret, code, agent);
+    if (!signedUrl) return reply(403, 'Invitación inválida o vencida.');
+    // Authenticated encryption means the same capsule always yields exactly
+    // the same provider-issued signed URL. The provider guarantees one use
+    // via include_conversation_id=true. This branch never calls ElevenLabs.
+    return NextResponse.json({ signedUrl }, { headers });
+  }
   if (!/^[A-Za-z0-9_-]{32,64}$/.test(code)) return reply(403, 'Invitación inválida o vencida.');
   const hash = createHash('sha256').update(code, 'utf8').digest('hex');
   if (!timingSafeEqual(Buffer.from(hash, 'hex'), Buffer.from(validHash, 'hex'))) {
@@ -59,7 +121,7 @@ export async function POST(req: Request) {
   }
 
   try {
-    const db = createClient(dbUrl, dbKey, { auth: { persistSession: false, autoRefreshToken: false } });
+    const db = createClient(dbUrl!, dbKey!, { auth: { persistSession: false, autoRefreshToken: false } });
     // Isolated operator-only setup mode, unreachable once the demo is enabled.
     // The valid invitation is required, but never redeemed by this branch.
     const checking = raw.probe === true;

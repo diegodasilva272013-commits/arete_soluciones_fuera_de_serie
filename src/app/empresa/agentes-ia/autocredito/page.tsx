@@ -26,6 +26,16 @@ export default function AutocreditoDemo() {
   }, []);
   useEffect(() => {
     mounted.current = true;
+    // Fragment is never sent in HTTP requests. Prefill the password field
+    // and remove the capability from the visible address; don't start a call.
+    const fragment = window.location.hash;
+    if (fragment.startsWith('#invite=')) {
+      const candidate = fragment.slice('#invite='.length);
+      if (/^AC1\.[A-Za-z0-9_-]{40,4000}$/.test(candidate)) {
+        setCode(candidate);
+        window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+      }
+    }
     return () => { mounted.current = false; void stop(); };
   }, [stop]);
   const start = useCallback(async () => {
@@ -87,7 +97,7 @@ export default function AutocreditoDemo() {
             <span className={styles.eyebrow}><LockKeyhole size={15}/> DEMO POR INVITACIÓN</span>
             <h1 className={styles.title}>Una conversación.<br/><em>Un proyecto.</em></h1>
             <p className={styles.lead}>Conocé la experiencia conversacional de Autocrédito. Probá una conversación guiada en español rioplatense, como si fueras un interesado.</p>
-            <div className={styles.meta}><span><Clock3 size={18}/> Hasta 5 minutos</span><span><ShieldCheck size={18}/> Una llamada por código</span></div>
+            <div className={styles.meta}><span><Clock3 size={18}/> Hasta 5 minutos</span><span><ShieldCheck size={18}/> Una llamada por invitación</span></div>
           </div>
           <div className={styles.card}>
             <div className={styles.brand}><span>ARETÉ SOLUCIONES</span><span className={styles.badge}>Acceso privado</span></div>
@@ -95,7 +105,7 @@ export default function AutocreditoDemo() {
             <h2>Autocrédito</h2>
             <p className={styles.sub}>Agente conversacional · Voz argentina</p>
             {active ? <div className={styles.time} aria-live="off">{Math.floor(seconds/60)}:{String(seconds%60).padStart(2,'0')}</div> : !ended && <label className={styles.label}>Tu código de invitación
-              <input type="password" autoComplete="off" spellCheck={false} maxLength={64} value={code} onChange={e=>setCode(e.target.value)} placeholder="Ingresá el código que recibiste" disabled={busy}/>
+              <input type="password" autoComplete="off" spellCheck={false} maxLength={4096} value={code} onChange={e=>setCode(e.target.value)} placeholder="Pegá el código de invitación" disabled={busy}/>
             </label>}
             <button className={styles.button} type="button" onClick={active ? ()=>void stop() : ()=>void start()} disabled={busy || ended || (!active && !code.trim())}>
               {active ? <PhoneOff size={18}/> : <Mic size={18}/>} {busy ? 'Conectando…' : active ? 'Finalizar conversación' : ended ? 'Demo finalizada' : 'Iniciar conversación'}
